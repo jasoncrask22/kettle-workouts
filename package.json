@@ -1,0 +1,2 @@
+{ "name": "kettle-workouts", "private": true, "type": "module",
+  "scripts": { "test:unit": "node --test tests/unit.test.js", "test:e2e": "node tests/e2e.test.js" } }
