@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached so workouts run without signal.
 // Generating new workouts still needs a connection.
-const CACHE = 'kettle-v1';
+const CACHE = 'kettle-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/ai.js', 'js/logic.js', 'js/engine.js', 'js/exercises.js', 'js/storage.js', 'js/device.js',

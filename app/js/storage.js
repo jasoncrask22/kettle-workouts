@@ -6,9 +6,10 @@ export function defaultData() {
     version: 1,
     profile: null, // set by first-run setup
     settings: { apiKey: '', model: 'claude-haiku-5-5', weekStart: 1, sound: true },
-    lastRequest: { goal: 'strength', minutes: 30, focus: 'full', difficulty: 'standard', bellMode: 'single', warmup: true },
-    history: [],   // { id, workout, startedAt, endedAt, summary }
+    lastRequest: { goal: 'strength', minutes: 30, focus: 'full', difficulty: 'standard', bellMode: 'single', warmup: true, location: 'home' },
+    history: [],   // { id, workout, startedAt, endedAt, summary } or a run: { id, kind: 'run', endedAt, run: { minutes, miles, note } }
     favorites: [], // full workout objects, run exactly as saved
+    records: {},   // best carry-to-failure times, see logic.updateRecords
   };
 }
 
@@ -18,7 +19,7 @@ export function load(store = globalThis.localStorage) {
     if (!raw) return defaultData();
     const d = JSON.parse(raw);
     const def = defaultData();
-    return { ...def, ...d, settings: { ...def.settings, ...(d.settings || {}) }, lastRequest: { ...def.lastRequest, ...(d.lastRequest || {}) } };
+    return { ...def, ...d, records: d.records || {}, settings: { ...def.settings, ...(d.settings || {}) }, lastRequest: { ...def.lastRequest, ...(d.lastRequest || {}) } };
   } catch {
     return defaultData();
   }

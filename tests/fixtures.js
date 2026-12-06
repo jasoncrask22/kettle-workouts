@@ -59,6 +59,28 @@ export const amrapRaw = {
   ],
 };
 
+// Pair of 70s at home, a gym with lighter bells, and training notes.
+export const athlete = {
+  ...profile,
+  bells: [70],
+  pairs: [70],
+  gym: { bells: [18, 26, 35, 44, 53], pairs: [18, 26, 35, 44, 53] },
+  trainingNotes: 'Athletic performance. Heavy complexes, long carries, core in everything.',
+};
+export const homeRequest = { goal: 'power', minutes: 50, focus: 'full', difficulty: 'advanced', bellMode: 'single', warmup: false, location: 'home' };
+
+// Heavy complex for low reps and lots of sets, then a carry to failure.
+export const complexDay = {
+  name: 'Heavy Complex + Grip',
+  format: 'regular',
+  why: 'Low-rep heavy complexes build power; the carry trains grip and core.',
+  warmup: [],
+  exercises: [
+    { ex: 'complex', name: 'Swing-Clean-Squat-Press', chain: ['one_arm_swing', 'clean', 'rack_squat', 'push_press'], sets: 12, reps: 3, bell: 70, double: false, rest: 90 },
+    { ex: 'suitcase_carry', to_failure: true, sets: 1, seconds: 900, bell: 70, double: false, rest: 0 },
+  ],
+};
+
 // A Claude API response wrapping the options in a tool_use block.
 export function apiResponse(options) {
   return {

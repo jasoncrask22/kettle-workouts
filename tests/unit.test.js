@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { allowedExercises, EX } from '../app/js/exercises.js';
 import * as L from '../app/js/logic.js';
 import * as P from '../app/js/engine.js';
-import { processOptions, generateWorkouts, buildPrompt, toolSchema } from '../app/js/ai.js';
+import { processOptions, generateWorkouts, buildPrompt, toolSchema, recentText } from '../app/js/ai.js';
 import * as S from '../app/js/storage.js';
-import { profile, request, strengthA, emomRaw, amrapRaw, apiResponse } from './fixtures.js';
+import { profile, request, strengthA, emomRaw, amrapRaw, apiResponse, athlete, homeRequest, complexDay } from './fixtures.js';
 
 const clone = (x) => structuredClone(x);
 const W = (raw) => L.normalize(clone(raw));
@@ -51,7 +51,7 @@ test('validator rejects bad AI output', () => {
   const bad = (mut, req = request) => { const w = W(strengthA); mut(w); return L.validateWorkout(w, profile, req); };
   assert.match(bad(w => { w.exercises[0].ex = 'burpee'; }).errors.join(), /unknown exercise/);
   assert.match(bad(w => { w.exercises[0].ex = 'snatch'; }).errors.join(), /not allowed/);
-  assert.match(bad(w => { w.exercises[0].bell = 62; }).errors.join(), /not owned/);
+  assert.match(bad(w => { w.exercises[0].bell = 62; }).errors.join(), /no 62 lb bell at home/);
   assert.match(bad(w => { w.exercises[2].double = true; }).errors.join(), /cannot be done with two bells|no matching pair|single bell was requested/);
   assert.match(bad(w => { w.exercises[0].reps = 0; }).errors.join(), /reps must be/);
   assert.match(bad(w => { w.exercises[0].rest = undefined; }).errors.join(), /rest must be/);
@@ -274,4 +274,127 @@ test('storage round trip, favorites, backup without the key', () => {
   assert.equal(restored.settings.apiKey, 'mine');
   assert.equal(S.toggleFavorite(d, w), false);
   assert.throws(() => S.importBackup(d, '{"foo":1}'), /Not a Kettle Workouts backup/);
+});
+
+// ---------- complexes, high volume, carries to failure, home/gym ----------
+test('complex day validates; estimate counts every move in the chain', () => {
+  const w = W(complexDay);
+  assert.equal(w.exercises[0].chain.length, 4);
+  assert.equal(w.exercises[1].toFailure, true);
+  assert.deepEqual(L.validateWorkout(w, athlete, homeRequest), { ok: true, errors: [] });
+  // complex: (1.5+2+3+2.5 + 3 transitions) s * 3 reps * 2 sides + 4 switch + 6 setup = 82 s
+  // 12 sets + 12 rests of 90 s, then the carry: 900 + 6 s
+  assert.equal(L.estimateSeconds(w), 12 * 82 + 12 * 90 + 906);
+  assert.equal(L.fmtPrescription(w.exercises[1]), 'to failure (~15 min)');
+});
+
+test('complex rules: chain length, allowed moves, single vs double', () => {
+  const bad = (mut) => { const w = W(complexDay); mut(w.exercises[0]); return L.validateWorkout(w, athlete, homeRequest).errors.join(); };
+  assert.match(bad(it => { it.chain = ['clean']; }), /needs 2-6 moves/);
+  assert.match(bad(it => { it.chain = ['clean', 'snatch']; }), /Snatch is not allowed/);
+  assert.match(bad(it => { it.chain = ['clean', 'suitcase_carry']; }), /cannot be part of a complex/);
+  assert.match(bad(it => { it.chain = ['clean', 'burpee']; }), /unknown exercise "burpee"/);
+  assert.match(bad(it => { it.double = true; }), /cannot be done with two bells/);
+  assert.match(L.validateWorkout(W(complexDay), { ...athlete, avoidAreas: ['overhead'] }, homeRequest).errors.join(), /Push press is not allowed/);
+});
+
+test('high volume: up to 20 sets', () => {
+  const w = W(complexDay);
+  w.exercises[0].sets = 15;
+  assert.ok(L.validateWorkout(w, athlete, { ...homeRequest, minutes: 55 }).ok);
+  w.exercises[0].sets = 21;
+  assert.match(L.validateWorkout(w, athlete, homeRequest).errors.join(), /sets must be 1-20/);
+});
+
+test('carries to failure: only carries, regular format, expected time required', () => {
+  const w = W(complexDay);
+  w.exercises[1].seconds = undefined;
+  assert.match(L.validateWorkout(w, athlete, homeRequest).errors.join(), /expected time/);
+  const w2 = W(complexDay);
+  w2.exercises[1].ex = 'goblet_squat';
+  assert.match(L.validateWorkout(w2, athlete, homeRequest).errors.join(), /only carries/);
+  const amrap = { name: 'A', why: 'x', format: 'amrap', minutes: 10, round: [{ ex: 'farmer_carry', toFailure: true, seconds: 120, bell: 70, double: true }] };
+  assert.match(L.validateWorkout(amrap, athlete, { ...homeRequest, minutes: 10 }).errors.join(), /only work in regular sets/);
+  // regular timed carries can now go to 5 minutes
+  const long = { name: 'L', why: 'x', format: 'regular', exercises: [{ ex: 'farmer_carry', sets: 2, seconds: 300, bell: 70, double: true, rest: 120 }] };
+  assert.deepEqual(L.validateWorkout(long, athlete, { ...homeRequest, bellMode: 'either', minutes: 13 }).errors, []);
+});
+
+test('home vs gym bells', () => {
+  const light = { name: 'G', why: 'x', format: 'regular', exercises: [{ ex: 'goblet_squat', sets: 3, reps: 15, bell: 35, double: false, rest: 45 }] };
+  assert.match(L.validateWorkout(light, athlete, { ...homeRequest, minutes: 5 }).errors.join(), /no 35 lb bell at home/);
+  assert.ok(L.validateWorkout(light, athlete, { ...homeRequest, minutes: 5, location: 'gym' }).ok);
+  const dbl = { name: 'D', why: 'x', format: 'regular', exercises: [{ ex: 'double_swing', sets: 5, reps: 10, bell: 26, double: true, rest: 60 }] };
+  assert.ok(L.validateWorkout(dbl, athlete, { ...homeRequest, bellMode: 'double', minutes: 7, location: 'gym' }).ok, 'gym has pairs');
+  // no gym in the profile: falls back to home
+  assert.equal(L.equipmentFor(profile, { location: 'gym' }).where, 'home');
+});
+
+test('player: complex reps logged with the chain; carry to failure uses a stopwatch', () => {
+  const w = W(complexDay);
+  w.exercises[0].sets = 2;
+  const s = P.createSession(w, 0);
+  P.tick(s, 5000);
+  P.adjustReps(s, -1);                                       // only 2 complexes this set
+  P.endSet(s, 60_000);
+  assert.equal(s.log[0].reps, 2);
+  assert.deepEqual(s.log[0].chain, w.exercises[0].chain);
+  P.skipRest(s, 61_000);
+  P.endSet(s, 120_000);
+  assert.equal(s.phase, 'rest');
+  P.tick(s, 210_000);                                        // rest over, carry starts
+  assert.equal(P.currentItem(s).toFailure, true);
+  P.pause(s, 300_000);                                       // 90 s into the carry
+  P.resume(s, 400_000);
+  assert.equal(Math.round(P.setElapsedMs(s, 400_000) / 1000), 90, 'pause does not count');
+  P.endSet(s, 400_000 + 870_000);                            // bell down at 16:00
+  assert.equal(s.phase, 'done');
+  assert.equal(s.log[2].seconds, 960);
+  const sum = L.summarize(w, s.log, 1000);
+  assert.equal(sum.byExercise.length, 2);
+  assert.equal(sum.byExercise[0].totalReps, (2 + 3) * 2, 'complex reps count both sides');
+  assert.equal(sum.byExercise[1].totalSeconds, 960, 'to-failure time is not doubled');
+  const records = {};
+  assert.deepEqual(L.updateRecords(records, s.log, 'now'), ['suitcase_carry|70|1']);
+  assert.deepEqual(L.updateRecords(records, [{ ...s.log[2], seconds: 900 }], 'later'), [], 'shorter time is not a record');
+  assert.equal(L.recordLabel('suitcase_carry|70|1'), 'Suitcase carry to failure @ 70 lb');
+});
+
+test('prompt: training notes, recent week with runs, records, light days, complexes', () => {
+  const now = new Date(2026, 11, 6, 9);
+  const history = [
+    { kind: 'run', endedAt: new Date(2026, 11, 5, 7).toISOString(), run: { minutes: 35, miles: 4, note: 'easy' } },
+    { endedAt: new Date(2026, 11, 4, 18).toISOString(), summary: { durationSec: 2900 }, workout: { ...W(complexDay), goal: 'power', difficulty: 'advanced' } },
+    { endedAt: new Date(2026, 10, 1, 18).toISOString(), summary: { durationSec: 600 }, workout: W(strengthA) },
+  ];
+  const recent = recentText(history, now);
+  assert.match(recent, /yesterday\): RUN 35 min, 4 mi \(easy\)/);
+  assert.match(recent, /2 days ago\): "Heavy Complex \+ Grip".*Complex \[One-arm swing > Single-arm clean > Single-arm front rack squat > Push press\] 12x3\/side @ 70 lb/);
+  assert.match(recent, /Suitcase carry to failure @ 70 lb/);
+  assert.ok(!recent.includes('Single-Bell Strength A'), 'older than 10 days left out');
+
+  const p = buildPrompt(athlete, { ...homeRequest, difficulty: 'light' }, { history, now, records: { 'suitcase_carry|70|1': { seconds: 960 } } });
+  assert.match(p, /HOW THIS ATHLETE TRAINS[^]*Heavy complexes, long carries/);
+  assert.match(p, /Training today at: home/);
+  assert.match(p, /Bells available today \(lb\): 70\n/);
+  assert.match(p, /At the gym they also have: 18, 26, 35, 44, 53/);
+  assert.match(p, /Suitcase carry to failure @ 70 lb: 16:00/);
+  assert.match(p, /LIGHT: an easier/);
+  assert.match(p, /Power: explosive moves/);
+  assert.match(p, /COMPLEXES: set ex="complex"/);
+  const gymPrompt = buildPrompt(athlete, { ...homeRequest, location: 'gym' });
+  assert.match(gymPrompt, /Bells available today \(lb\): 18, 26, 35, 44, 53/);
+  assert.match(gymPrompt, /Nothing logged in the last 10 days/);
+
+  const item = toolSchema(athlete).input_schema.properties.options.items.properties.exercises.items.properties;
+  assert.ok(item.ex.enum.includes('complex') && item.ex.enum.includes('rack_squat'));
+  assert.ok(!item.chain.items.enum.includes('suitcase_carry') && item.chain.items.enum.includes('push_press'));
+  assert.ok(item.to_failure);
+});
+
+test('processOptions keeps the location and accepts a complex day', () => {
+  const { valid, rejected } = processOptions([clone(complexDay)], athlete, homeRequest);
+  assert.equal(rejected.length, 0, JSON.stringify(rejected));
+  assert.equal(valid[0].location, 'home');
+  assert.equal(valid[0].exercises[0].name, 'Swing-Clean-Squat-Press');
 });

@@ -55,6 +55,9 @@ export const EXERCISES = [
   E('high_pull', 'Swing high pull', { requires: ['swing'], focus: ['upper', 'full'], sides: 'each', tags: ['lowerback'], secPerRep: 1.7, cue: 'Hip snap first, then pull the elbow back and high.' }),
   E('goblet_squat', 'Goblet squat', { requires: ['goblet_squat'], focus: ['lower', 'full'], tags: ['knees'], secPerRep: 3, cue: 'Bell on the chest, elbows inside the knees, sit between the heels.' }),
   E('double_front_squat', 'Double front squat', { requires: ['goblet_squat', 'clean'], focus: ['lower', 'full'], single: false, double: true, tags: ['knees', 'wrists'], secPerRep: 3, cue: 'Clean both bells to the rack, brace hard, drive up through the mid-foot.' }),
+  E('rack_squat', 'Single-arm front rack squat', { requires: ['clean', 'goblet_squat'], focus: ['lower', 'core', 'full'], sides: 'each', tags: ['knees', 'wrists'], secPerRep: 3, cue: 'Bell racked on one side, ribs down, fight the lean and squat straight down and up.' }),
+  E('thruster', 'Single-arm thruster', { requires: ['clean', 'goblet_squat', 'press'], focus: ['full', 'core'], sides: 'each', tags: ['knees', 'wrists', 'overhead'], secPerRep: 3.5, cue: 'Squat from the rack, drive out of the hole and ride the momentum into the press.' }),
+  E('suitcase_deadlift', 'Suitcase deadlift', { focus: ['lower', 'core'], sides: 'each', tags: ['lowerback'], secPerRep: 3, cue: 'Bell beside the foot, hips back, stand up without leaning toward the bell.' }),
   E('rack_reverse_lunge', 'Rack reverse lunge', { requires: ['clean'], focus: ['lower'], sides: 'each', tags: ['knees'], secPerRep: 3, cue: 'Step back softly, back knee kisses the floor, push through the front heel.' }),
   E('goblet_reverse_lunge', 'Goblet reverse lunge', { focus: ['lower'], sides: 'each', tags: ['knees'], secPerRep: 3, cue: 'Hold the bell by the horns, tall torso, step back and drive up.' }),
   E('deadlift', 'Kettlebell deadlift', { focus: ['lower', 'full'], double: true, tags: ['lowerback'], secPerRep: 2.5, cue: 'Hips back, flat back, stand tall and squeeze the glutes.' }),
@@ -80,6 +83,40 @@ export const EXERCISES = [
 ];
 
 export const EX = Object.fromEntries(EXERCISES.map(e => [e.id, e]));
+
+// Timed moves that may be prescribed "to failure" (stopwatch counts up).
+export const CARRIES = ['suitcase_carry', 'farmer_carry', 'rack_carry'];
+
+// A complex chains several moves; one rep = every move in order.
+// It is described by an item { ex: 'complex', chain: [ids], name }.
+export const COMPLEX_ID = 'complex';
+const uniq = (a) => [...new Set(a)];
+export function complexInfo(chain, name) {
+  const parts = (chain || []).map(id => EX[id]).filter(Boolean);
+  return {
+    id: COMPLEX_ID,
+    isComplex: true,
+    name: name || parts.map(p => p.name).join(' → ') || 'Complex',
+    parts,
+    requires: uniq(parts.flatMap(p => p.requires)),
+    focus: uniq(parts.flatMap(p => p.focus)),
+    sides: parts.some(p => p.sides === 'each') ? 'each' : 'both',
+    single: parts.length > 0 && parts.every(p => p.single),
+    double: parts.length > 0 && parts.every(p => p.double),
+    tags: uniq(parts.flatMap(p => p.tags)),
+    // every move plus a short transition between moves
+    secPerRep: parts.reduce((s, p) => s + p.secPerRep, 0) + Math.max(0, parts.length - 1),
+    timed: false,
+    bodyweight: false,
+    cue: 'One rep = every move below, in order, without setting the bell down.',
+  };
+}
+
+// Exercise info for a prescription or log entry (handles complexes).
+export const exOf = (it) => (it && it.ex === COMPLEX_ID ? complexInfo(it.chain, it.name) : EX[it && it.ex]);
+
+// Exercises that can be links in a complex.
+export const canChain = (e) => !e.timed && !e.bodyweight && e.secPerRep < 10;
 
 export function demoLink(ex) {
   const q = `kettlebell ${ex.name} technique`;

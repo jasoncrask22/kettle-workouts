@@ -2,7 +2,23 @@
 // so it survives the phone sleeping the tab and is easy to test.
 // tick(now) returns sound events: 'pip' (countdown), 'go' (work starts),
 // 'warn' (AMRAP 1 min left), 'end' (workout finished).
-import { EX } from './exercises.js';
+import { exOf } from './exercises.js';
+
+// A log entry for one prescription (keeps complex chains and to-failure flags).
+function baseEntry(it) {
+  const e = { ex: it.ex, bell: it.bell, double: it.double };
+  if (it.chain) { e.chain = it.chain; if (it.name) e.name = it.name; }
+  if (it.toFailure) e.toFailure = true;
+  return e;
+}
+const amount = (e, it) => { if (exOf(it).timed) e.seconds = it.seconds; else e.reps = it.reps; return e; };
+
+// Seconds on the stopwatch for the current set (carries to failure).
+export function setElapsedMs(s, now) {
+  if (s.phase !== 'work' || s.setStartMs === undefined) return 0;
+  return Math.max(0, elapsedMs(s, now) - s.setStartMs);
+}
+function startSet(s, at) { s.setStartMs = elapsedMs(s, at); }
 
 export const READY_MS = 5000;
 
@@ -57,19 +73,19 @@ function pipOnce(s, key, out) {
   if (!s.pipped[key]) { s.pipped[key] = true; out.push('pip'); }
 }
 
-function logRegularSet(s) {
+function logRegularSet(s, now) {
   const it = currentItem(s);
-  const entry = { ex: it.ex, bell: it.bell, double: it.double, set: s.steps[s.cursor].set };
-  if (EX[it.ex].timed) entry.seconds = it.seconds; else entry.reps = s.reps;
+  const entry = { ...baseEntry(it), set: s.steps[s.cursor].set };
+  if (it.toFailure) entry.seconds = Math.round(setElapsedMs(s, now) / 1000);
+  else if (exOf(it).timed) entry.seconds = it.seconds;
+  else entry.reps = s.reps;
   s.log.push(entry);
 }
 
 function logRotation(s, minuteIndex) {
   const rot = s.workout.rotation;
   const it = rot[minuteIndex % rot.length];
-  const entry = { ex: it.ex, bell: it.bell, double: it.double, minute: minuteIndex + 1 };
-  if (EX[it.ex].timed) entry.seconds = it.seconds; else entry.reps = it.reps;
-  s.log.push(entry);
+  s.log.push(amount({ ...baseEntry(it), minute: minuteIndex + 1 }, it));
 }
 
 function finish(s, now, out) {
@@ -79,11 +95,7 @@ function finish(s, now, out) {
   s.endedAt = now;
   if (s.format === 'amrap') {
     for (let r = 0; r < s.rounds; r++) {
-      for (const it of s.workout.round) {
-        const e = { ex: it.ex, bell: it.bell, double: it.double, round: r + 1 };
-        if (EX[it.ex].timed) e.seconds = it.seconds; else e.reps = it.reps;
-        s.log.push(e);
-      }
+      for (const it of s.workout.round) s.log.push(amount({ ...baseEntry(it), round: r + 1 }, it));
     }
   }
   s.phase = 'done';
@@ -100,6 +112,7 @@ export function tick(s, now) {
     if (now >= s.readyEndsAt) {
       s.t0 = s.readyEndsAt;
       s.phase = s.format === 'regular' ? 'work' : s.format;
+      if (s.format === 'regular') s.setStartMs = 0;
       out.push('go');
     } else return out;
   }
@@ -111,6 +124,7 @@ export function tick(s, now) {
       s.cursor += 1;
       s.reps = currentItem(s).reps;
       s.phase = 'work';
+      startSet(s, Math.min(now, s.restEndsAt));
       s.restEndsAt = null;
       out.push('go');
     }
@@ -147,12 +161,13 @@ export function adjustReps(s, delta) {
 export function endSet(s, now) {
   if (s.phase !== 'work') return [];
   const out = [];
-  logRegularSet(s);
+  logRegularSet(s, now);
   if (s.cursor + 1 >= s.steps.length) { finish(s, now, out); return out; }
   const rest = currentItem(s).rest || 0;
   if (rest <= 0) {
     s.cursor += 1;
     s.reps = currentItem(s).reps;
+    startSet(s, now);
     out.push('go');
     return out;
   }

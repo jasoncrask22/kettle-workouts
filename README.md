@@ -24,9 +24,9 @@ The key is stored only on the phone and sent only to Anthropic. Data backups exp
 
 ## How it works
 
-- `app/js/exercises.js`: the exercise library (28 moves). The AI may only use exercises from this list, and only the ones allowed by your known moves and avoid list. Demo links open a YouTube search for the move.
-- `app/js/ai.js`: builds the prompt and requires a structured (tool) response. If any option fails validation, it makes one retry and sends the errors back.
-- `app/js/logic.js`: validation (exercises, bells owned, pairs, reps, rest, whether EMOM work fits in a minute, duration within about 25% of the request), time estimates, summaries and weekly/monthly counts.
+- `app/js/exercises.js`: the exercise library (31 moves), plus **complexes** (2–6 moves chained into one rep, e.g. swing → clean → front rack squat → push press). The AI may only use exercises from this list, and only the ones allowed by your known moves and avoid list. Demo links open a YouTube search for the move.
+- `app/js/ai.js`: builds the prompt and requires a structured (tool) response. The prompt includes your "How you train" notes, today's bells (home or gym), your last 10 days of workouts and runs, and your best carry-to-failure times. If any option fails validation, it makes one retry and sends the errors back.
+- `app/js/logic.js`: validation (exercises, complexes, bells available at home or the gym, pairs, up to 20 sets, reps, rest, carries up to 5 minutes or to failure, whether EMOM work fits in a minute, duration within about 25% of the request), time estimates, summaries, carry records and weekly/monthly counts.
 - `app/js/engine.js`: the workout player's state machine for regular sets, EMOM and AMRAP. It's timestamp-based, so pausing and screen hiccups don't drift the clock.
 - `app/js/app.js`: the screens.
 - `app/sw.js`: caches the app so a saved workout runs without signal. Generating new workouts needs a connection.
@@ -36,7 +36,7 @@ The key is stored only on the phone and sent only to Anthropic. Data backups exp
 Requires Node 22 and Playwright.
 
 ```
-node --test tests/unit.test.js     # 21 logic tests
+node --test tests/unit.test.js     # 29 logic tests
 node tests/e2e.test.js             # 23 end-to-end checks in a phone-sized browser
 ```
 
